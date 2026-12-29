@@ -123,7 +123,8 @@ function safeName(s) {
 }
 
 export function exportFile(rec, format, opt = DEFAULT_OPTIONS) {
-  const base = safeName(rec.name);
+  // fixed prefix: pc/Scans-holen.ps1 recognizes the files by it, whatever the scan is called
+  const base = `Questscan_${safeName(rec.name)}`;
   if (format === 'zip') return exportZip(rec, opt, base);
   const { parts, frame } = buildParts(rec, opt);
   if (opt.colors) for (const p of parts) if (!p.mesh.colors && PART_COLORS[p.name]) p.color = PART_COLORS[p.name];
@@ -162,7 +163,9 @@ function exportZip(rec, opt, base) {
     }
   };
   const surfaces = surfacesOf(rec);
-  if (rec.mesh.indices.length) add('Scan', { scan: true }, ['ply', 'obj', 'stl', 'step']);
+  // cleaning or cutting off the bottom can leave nothing of a small scan → still export the rest
+  const hasScan = buildParts(rec, { ...opt, scan: true, sceneMesh: false, planes: false, measurements: false }).parts.length > 0;
+  if (hasScan) add('Scan', { scan: true }, ['ply', 'obj', 'stl', 'step']);
   if (surfaces.length) {
     add('Flaechen', { planes: true }, ['obj', 'step']);
     files.push({ name: `${base}_Flaechen.csv`, data: surfacesCSV(rec, buildParts(rec, { ...opt, scan: true }).frame) });

@@ -45,7 +45,8 @@ export class LiveMesher {
     this.stride = o.stride ?? 2;
     this.minInterval = o.minInterval ?? 350; // ms between two updates of the same chunk
     this.dirty = new Map();  // chunk key → [cx, cy, cz]
-    this.meshedAt = new Map();
+    this.meshedAt = new Map(); // chunk key → time of the last pass, also for empty chunks
+    this.shown = new Set();    // chunks that currently have triangles in the overlay
     this.n = CV / this.stride;
     this.S = this.n + 1 + 2 * PAD;
     const total = this.S ** 3;
@@ -59,6 +60,7 @@ export class LiveMesher {
   reset() {
     this.dirty.clear();
     this.meshedAt.clear();
+    this.shown.clear();
   }
 
   markBlocks(blocks) {
@@ -77,7 +79,7 @@ export class LiveMesher {
   markAll() { this.markBlocks(this.vol.blocks.values()); }
 
   /**
-   * Meshes changed chunks until the time budget is used up. Chunks that were never shown
+   * Meshes changed chunks until the time budget is used up. Chunks that were never meshed
    * come first, then the ones waiting longest.
    * @returns {object[]} patches (see meshChunk)
    */
@@ -90,10 +92,12 @@ export class LiveMesher {
     due.sort((a, b) => (a[0] === b[0] ? 0 : a[0] - b[0]));
     const out = [];
     const t0 = performance.now();
-    for (const [at, k, c] of due) {
+    for (const [, k, c] of due) {
       this.dirty.delete(k);
       const p = this.meshChunk(c[0], c[1], c[2]);
-      if (p.tris || at !== -Infinity) { out.push({ key: k, ...p }); this.meshedAt.set(k, now); }
+      this.meshedAt.set(k, now);
+      if (p.tris || this.shown.has(k)) out.push({ key: k, ...p });
+      if (p.tris) this.shown.add(k); else this.shown.delete(k);
       if (performance.now() - t0 > budgetMs) break;
     }
     return out;

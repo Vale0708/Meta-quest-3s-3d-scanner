@@ -6,7 +6,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $types = '.zip', '.ply', '.obj', '.stl', '.step', '.csv'
-$names = '^(Raum|Kleine_Objekte|Mittelgrosse_Objekte)_'
+# Questscan_ = prefix of all exports, the others = exports of older versions
+$names = '^(Questscan|Raum|Kleine_Objekte|Mittelgrosse_Objekte)_'
 
 $shell = New-Object -ComObject Shell.Application
 $quest = $shell.NameSpace(17).Items() | Where-Object { $_.Name -match 'Quest' -and -not $_.IsFileSystem } | Select-Object -First 1
@@ -26,7 +27,13 @@ if (-not $download) {
 }
 
 New-Item -ItemType Directory -Force $Target | Out-Null
-$dest = $shell.NameSpace((Resolve-Path $Target).Path)
+# Copy and unpack in a work folder first, only finished files move to the target:
+# an interrupted run never leaves something that looks like a complete scan.
+$work = Join-Path $Target '_unvollstaendig'
+if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+$tmp = Join-Path $work ([guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $tmp | Out-Null
+$dest = $shell.NameSpace((Resolve-Path -LiteralPath $tmp).Path)
 $new = 0
 foreach ($item in $download.GetFolder.Items()) {
   # the Explorer may hide extensions in .Name, the property has the full name
@@ -36,25 +43,35 @@ foreach ($item in $download.GetFolder.Items()) {
   if ($item.IsFolder -or $name -notmatch $names -or $types -notcontains $ext) { continue }
   $out = Join-Path $Target $name
   if (Test-Path -LiteralPath $out) { continue }
+  $part = Join-Path $tmp $name
   Write-Host "Kopiere $name ..."
   $dest.CopyHere($item, 16)
   # CopyHere returns immediately: wait until the size stays the same and the file is free
   $size = -1; $ok = $false; $end = (Get-Date).AddSeconds($TimeoutSec)
   while ((Get-Date) -lt $end) {
     Start-Sleep -Milliseconds 700
-    if (-not (Test-Path -LiteralPath $out)) { continue }
-    $s = (Get-Item -LiteralPath $out).Length
+    if (-not (Test-Path -LiteralPath $part)) { continue }
+    $s = (Get-Item -LiteralPath $part).Length
     if ($s -gt 0 -and $s -eq $size) {
-      try { [IO.File]::Open($out, 'Open', 'Read', 'None').Close(); $ok = $true; break } catch { }
+      try { [IO.File]::Open($part, 'Open', 'Read', 'None').Close(); $ok = $true; break } catch { }
     }
     $size = $s
   }
-  if (-not $ok) { Remove-Item -LiteralPath $out -ErrorAction SilentlyContinue; Write-Host "  $name nicht vollstaendig kopiert." -ForegroundColor Red; continue }
+  if (-not $ok) { Write-Host "  $name nicht vollstaendig kopiert. Einfach nochmal starten." -ForegroundColor Red; continue }
+  Move-Item -LiteralPath $part -Destination $out
   $new++
 }
 foreach ($zip in Get-ChildItem -LiteralPath $Target -Filter *.zip) {
   $dir = Join-Path $Target $zip.BaseName
-  if (-not (Test-Path -LiteralPath $dir)) { Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir }
+  if (Test-Path -LiteralPath $dir) { continue }
+  $part = Join-Path $tmp ('zip_' + $zip.BaseName)
+  try {
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath $part -ErrorAction Stop
+    Move-Item -LiteralPath $part -Destination $dir -ErrorAction Stop
+  } catch {
+    Write-Host "  $($zip.Name) laesst sich nicht entpacken. Datei im Ordner Scans loeschen und nochmal starten." -ForegroundColor Red
+  }
 }
+Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 if ($new) { Write-Host "$new neue Datei(en) in $Target" -ForegroundColor Green; Invoke-Item $Target }
 else { Write-Host "Keine neuen Scans auf der Quest. Ordner: $Target" }

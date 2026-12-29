@@ -66,6 +66,18 @@ const part = scan(120, (k) => Math.sin(k * 0.2) * 0.6);
   }
   const q = live.update(1e9, 0, true), rim = q.reduce((x, p) => x + p.rim, 0), area = q.reduce((x, p) => x + p.area, 0);
   check('Kugel rundum gescannt: keine Lücke', rim < 0.02 && q.length > 1, `${rim.toFixed(3)} m Rand, ${q.length} Teile`);
+  // chunks without triangles wait for the interval like all others
+  live.markAll();
+  const count = live.dirty.size;
+  live.update(1e9, 1000);
+  live.markAll();
+  let calls = 0;
+  const mesh = live.meshChunk.bind(live);
+  live.meshChunk = (...a) => { calls++; return mesh(...a); };
+  live.update(1e9, 1100);
+  const early = calls;
+  live.update(1e9, 1400);
+  check('Leere Teile werden nicht bei jedem Bild neu berechnet', count > q.length && early === 0 && calls === count, `${count - q.length} leere von ${count} Teilen, ${early} zu früh`);
   check('Kugel: Fläche stimmt', Math.abs(area / (4 * Math.PI * 0.09) - 1) < 0.05, `${area.toFixed(3)} m²`);
 }
 {
@@ -98,6 +110,12 @@ const part = scan(120, (k) => Math.sin(k * 0.2) * 0.6);
     o += 30 + n + size;
   }
   check('ZIP: alle Formate, Prüfsummen stimmen', crcOk && ['Scan.ply', 'Scan.obj', 'Scan.stl', 'Scan.step', 'Flaechen.step', 'Flaechen.csv'].every((e) => names.some((x) => x.endsWith(e))), `${names.length} Dateien, ${(z.data.length / 1e6).toFixed(1)} MB`);
+  // a scan that cleaning removes completely must not cost the measurements
+  const tiny = { ...rec, name: 'Mein Zimmer', mode: 'small', mesh: { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]) },
+    measurements: [{ type: 'distance', points: [[0, 0, 0], [0.1, 0, 0]], value: 0.1, label: 'Abstand 100,0 mm' }] };
+  const tz = exportFile(tiny, 'zip', { ...DEFAULT_OPTIONS }), text = new TextDecoder('latin1').decode(tz.data);
+  check('ZIP: Messungen bleiben, auch wenn vom Netz nichts übrig ist', text.includes('_Messungen.csv') && !text.includes('_Scan.ply'), `${tz.count} Dateien`);
+  check('Export: fester Namensanfang für Scans-holen', tz.name === 'Questscan_Mein_Zimmer.zip', tz.name);
   const dir = new URL('./out/', import.meta.url);
   mkdirSync(dir, { recursive: true });
   writeFileSync(new URL('attic.zip', dir), z.data);
