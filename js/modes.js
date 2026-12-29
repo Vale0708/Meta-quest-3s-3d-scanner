@@ -32,7 +32,7 @@ export const MODES = {
   room: {
     id: 'room',
     name: 'Raum',
-    hint: 'ganzes Zimmer: langsam alle Wände, Boden und Decke abschauen; nutzt zusätzlich das Raum-Mesh der Quest',
+    hint: 'ganzes Zimmer: auch mit Dachschrägen. Das Netz legt sich live auf Wände und Möbel und zeigt, was noch fehlt',
     voxelSize: 0.03,
     truncation: 0.09,
     minDepth: 0.3,

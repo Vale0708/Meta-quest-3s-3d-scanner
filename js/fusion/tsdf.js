@@ -22,11 +22,11 @@ export function blockKey(bx, by, bz) {
 }
 
 // Edge → [corner a, corner b, axis]; corner a is always the lower corner.
-const CORNER = [
+export const CORNER = [
   [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
   [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1],
 ];
-const EDGE = [
+export const EDGE = [
   [0, 1, 0], [1, 2, 1], [3, 2, 0], [0, 3, 1],
   [4, 5, 0], [5, 6, 1], [7, 6, 0], [4, 7, 1],
   [0, 4, 2], [1, 5, 2], [2, 6, 2], [3, 7, 2],
@@ -56,6 +56,7 @@ export class TsdfVolume {
     this.setBox(o.box ?? null);
     this.blocks = new Map();
     this.frames = 0;
+    this.onTouched = null; // (blocks) => void, called after every fused frame (live overlay)
   }
 
   setBox(box) {
@@ -241,6 +242,7 @@ export class TsdfVolume {
       }
     }
     this.frames++;
+    this.onTouched?.([...touched].map((k) => this.blocks.get(k)));
     return touched.size;
   }
 

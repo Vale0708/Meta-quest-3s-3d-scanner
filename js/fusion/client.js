@@ -10,6 +10,8 @@ export class FusionClient {
     this.orientation = null;
     this.onStatus = null;
     this.onError = null;
+    this.onLive = null;      // (patches) => void: changed chunks of the overlay mesh
+    this.onLiveClear = null;
     this._req = new Map();
     this._id = 0;
     this.worker.onmessage = (ev) => this._onMessage(ev.data);
@@ -30,6 +32,12 @@ export class FusionClient {
       case 'ready':
         this.orientation = m.orientation;
         this.onStatus?.();
+        break;
+      case 'live':
+        this.onLive?.(m.patches);
+        break;
+      case 'live-clear':
+        this.onLiveClear?.();
         break;
       case 'orientation-progress':
         this.orientationProgress = m;
@@ -62,6 +70,10 @@ export class FusionClient {
 
   clear() {
     this.worker.postMessage({ type: 'clear' });
+  }
+
+  flushLive() {
+    this.worker.postMessage({ type: 'flush' });
   }
 
   clearColor() {

@@ -3,7 +3,7 @@ import { MODES, modeConfig } from './modes.js';
 import { isARSupported, startXR } from './xr/xr-driver.js';
 import { loadTip, describeTip } from './xr/tip.js';
 import { saveScan, listScans, getScan, deleteScan } from './storage.js';
-import { buildParts, exportFile, DEFAULT_OPTIONS } from './export/pipeline.js';
+import { buildParts, exportFile, surfacesOf, DEFAULT_OPTIONS } from './export/pipeline.js';
 import { Viewer } from './viewer.js';
 import { versionText } from './version.js';
 import { listCameras, loadDeviceId, saveDeviceId } from './xr/color-camera.js';
@@ -122,16 +122,19 @@ async function openScan(id) {
   const mode = MODES[current.mode];
   $('#o-smooth').value = mode?.smooth ?? 3;
   $('#o-smooth-v').textContent = $('#o-smooth').value;
-  $('#o-sceneMesh').checked = current.sceneMeshes.length > 0;
+  // the Quest's own room mesh has no roof slopes → only a fallback if there is no scan
+  $('#o-sceneMesh').checked = current.sceneMeshes.length > 0 && !current.mesh.indices.length;
   $('#o-colors').disabled = !current.mesh.colors;
   $('#o-sceneMesh').disabled = !current.sceneMeshes.length;
-  $('#o-planes').disabled = !current.planes.length;
+  $('#o-planes').checked = false;
+  $('#o-planes').disabled = current.mode !== 'room';
   $('#o-align').disabled = current.yaw != null;
   $('#o-cutBottom').value = current.box ? (mode?.cutBottom ?? 0) : 0;
   $('#o-cutBottom').disabled = !current.box;
   if (!viewer) viewer = new Viewer($('#viewer'));
   updateViewer(true);
   renderMeasurements();
+  renderSurfaces();
   $('#detail').scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -139,6 +142,20 @@ function renderMeasurements() {
   const ms = current.measurements;
   if (!ms.length) { $('#measurements').innerHTML = ''; return; }
   $('#measurements').innerHTML = `<h3>Messungen</h3><table><tr><th>#</th><th>Typ</th><th>Ergebnis</th></tr>${ms.map((m, i) => `<tr><td>${i + 1}</td><td>${m.type}</td><td>${escapeHtml(m.label)}</td></tr>`).join('')}</table>`;
+}
+
+function renderSurfaces() {
+  const box = $('#surfaces');
+  box.innerHTML = '';
+  if (current.mode !== 'room' || !current.mesh.indices.length) return;
+  const rec = current;
+  setTimeout(() => { // after the page has been drawn, the search takes a moment
+    if (rec !== current) return;
+    const s = surfacesOf(rec);
+    const de = (v, d) => v.toLocaleString('de-DE', { maximumFractionDigits: d });
+    box.innerHTML = s.length ? `<h3>Erkannte Flächen</h3><table><tr><th>Fläche</th><th>Neigung</th><th>Größe</th></tr>${s.map((f) => `<tr><td>${escapeHtml(f.name.replace('Dachschraege', 'Dachschräge').replace(/_\d+Grad$/, '').replaceAll('_', ' '))}</td><td>${de(f.tilt, 1)}°</td><td>${de(f.area, 1)} m²</td></tr>`).join('')}</table>`
+      : '<p class="hint">Keine großen ebenen Flächen erkannt.</p>';
+  }, 400);
 }
 
 function download(name, data, type) {
@@ -158,7 +175,7 @@ async function doExport(fmt) {
   try {
     const f = exportFile(current, fmt, exportOptions());
     download(f.name, f.data, f.type);
-    toast(`${f.name} gespeichert${f.tris ? ` (${f.tris.toLocaleString('de-DE')} Dreiecke)` : ''}`);
+    toast(`${f.name} gespeichert${f.tris ? ` (${f.tris.toLocaleString('de-DE')} Dreiecke)` : ''}. Liegt im Download-Ordner.`);
   } catch (e) {
     toast('Export fehlgeschlagen: ' + e.message, 6000);
   }

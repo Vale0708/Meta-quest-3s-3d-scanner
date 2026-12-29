@@ -2,6 +2,7 @@
 // state, scan box, live preview, measurements, scene capture, saving.
 import * as THREE from 'three';
 import { FusionClient } from '../fusion/client.js';
+import { LivePreview, OVERLAY_COLORS } from './live-preview.js';
 import { Panel, makeLabel } from './panel.js';
 import { evaluateMeasurement, describeMeasurement, robustPivotCalibration } from '../measure.js';
 import { saveModel } from './color-camera.js';
@@ -39,10 +40,10 @@ const TOOL_HINTS = {
 // Help line while the ray points at a button
 const HELP = {
   start: 'Startet/pausiert das Erfassen der Tiefenbilder (auch Taste A)',
-  preview: 'Blendet das erfasste Modell über der echten Welt ein/aus',
+  preview: 'Blendet das Live-Netz über der echten Welt ein/aus',
   box: 'Box neu platzieren: Spitze auf den Tisch, Trigger',
   measure: 'Abstände, Durchmesser und Ebenen mit der Spitze antasten',
-  more: 'Vorschau, Farbe, Quest-Raumerfassung, Scan löschen, Abbrechen',
+  more: 'Netz ein/aus, Farbe, Quest-Raumerfassung, Scan löschen, Abbrechen',
   finish: 'Berechnet das endgültige Modell und öffnet den Export',
   back: 'Zurück zum Hauptmenü',
   't-point': 'Einzelnen Punkt antasten',
@@ -55,7 +56,7 @@ const HELP = {
   tipnear: 'Schwebende Spitze 1 cm näher an den Controller',
   tipfar: 'Schwebende Spitze 1 cm weiter weg vom Controller',
   colorcal: 'Kamerabild an der echten Welt ausrichten (für Farbe)',
-  room: 'Startet die Raumerfassung der Quest selbst – optional, liefert ein grobes Zusatz-Raster',
+  room: 'Startet die Raumerfassung der Quest selbst – optional, grobes Zusatz-Netz OHNE Dachschrägen',
   reset: 'Verwirft alles bisher Gescannte (Messungen bleiben)',
   exit: 'Beendet ohne zu speichern',
 };
@@ -105,25 +106,23 @@ export class ScanApp {
       maxDepth: this.mode.maxDepth,
       box: null,
       color: !!this.colorCam,
+      live: { minWeight: this.mode.minWeight, goodWeight: 15 },
     }, o.orientation || 'auto');
 
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
-    // live preview of the fused surface
+    // live overlay of the fused surface, updated chunk by chunk from the worker
+    this.live = new LivePreview({ hasColor: !!this.colorCam, blend: !!o.blendOverlay });
+    this.root.add(this.live.group);
+    this.fusion.onLive = (patches) => this.live.push(patches);
+    this.fusion.onLiveClear = () => this.live.clear();
     this.materials = {
-      normal: new THREE.MeshNormalMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
-      color: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
       project: new THREE.ShaderMaterial({
         vertexShader: PROJ_VS, fragmentShader: PROJ_FS, transparent: true, side: THREE.DoubleSide,
         uniforms: { uCamVP: { value: new THREE.Matrix4() }, uTex: { value: null } },
       }),
     };
-    this.previewMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materials.normal);
-    this.previewMesh.frustumCulled = false;
-    this.root.add(this.previewMesh);
-    this.previewBusy = false;
-    this.previewAt = 0;
 
     // scan box
     if (this.mode.box) {
@@ -179,27 +178,11 @@ export class ScanApp {
     this.tipMarker.position.copy(this.tipWorld);
     this.tipMarker.visible = this.tipVisible;
 
-    // live preview
-    if (this.preview && !this.previewBusy && now - this.previewAt > (this.mode.id === 'room' ? 2500 : 1200) * (this.perf?.previewFactor ?? 1) && this.fusion.stats.blocks > 0 &&
-      (this.phase === 'scanning' || this.previewStale)) {
-      this.previewBusy = true;
-      this.previewStale = false;
-      this.fusion.extract(Math.max(1, this.mode.minWeight - 1)).then((m) => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
-        g.setIndex(new THREE.BufferAttribute(m.indices, 1));
-        if (m.colors) g.setAttribute('color', new THREE.BufferAttribute(m.colors, 3, true));
-        g.computeVertexNormals();
-        this.previewMesh.geometry.dispose();
-        this.previewMesh.geometry = g;
-        this.previewHasColor = !!m.colors;
-        this.previewTris = m.indices.length / 3;
-        this.previewBusy = false;
-        this.previewAt = performance.now();
-      }).catch(() => { this.previewBusy = false; });
-    }
-    this.previewMesh.visible = this.preview || this.colorCal;
-    this.previewMesh.material = this.colorCal ? this.materials.project : this.previewHasColor ? this.materials.color : this.materials.normal;
+    // live overlay
+    if (this.perf) this.live.uploads = Math.max(1, Math.round(6 / this.perf.previewFactor));
+    this.live.override = this.colorCal ? this.materials.project : null;
+    this.live.update();
+    this.live.group.visible = this.preview || this.colorCal;
 
     this._updateLive();
     this.panel.set(this.panelContent());
@@ -211,7 +194,7 @@ export class ScanApp {
   startPause() {
     if (this.phase === 'place') this.confirmBox();
     if (this.phase === 'ready' || this.phase === 'paused') this.phase = 'scanning';
-    else if (this.phase === 'scanning') { this.phase = 'paused'; this.previewStale = true; }
+    else if (this.phase === 'scanning') { this.phase = 'paused'; this.fusion.flushLive(); }
   }
 
   confirmBox() {
@@ -256,10 +239,8 @@ export class ScanApp {
       saveModel(this.colorCam.model);
       // colors fused with the old alignment are discarded
       this.fusion.clearColor();
-      this.previewStale = true;
       this.message = 'Farbausrichtung gespeichert';
     } else {
-      this.previewStale = true;
       if (!this.fusion.stats.blocks) this.message = '!Erst kurz scannen, dann ausrichten';
     }
   }
@@ -281,9 +262,7 @@ export class ScanApp {
 
   reset() {
     this.fusion.clear();
-    this.previewMesh.geometry.dispose();
-    this.previewMesh.geometry = new THREE.BufferGeometry();
-    this.previewTris = 0;
+    this.live.clear();
     this.frameCount = 0;
     if (this.phase === 'scanning') this.phase = 'paused';
   }
@@ -413,6 +392,7 @@ export class ScanApp {
 
   dispose() {
     this.fusion.dispose();
+    this.live.dispose();
     this.scene.remove(this.root);
   }
 
@@ -458,23 +438,32 @@ export class ScanApp {
     if (this.phase === 'place') return 'Schritt 1/3: Roten Punkt vor dem Controller auf die Tischplatte neben das Objekt setzen, Trigger drücken';
     if (this.phase === 'ready') return `Schritt ${box ? 2 : 1}/${box ? 3 : 2}: A drücken (oder ▶ Scannen) und langsam umhergehen`;
     if (this.phase === 'paused') return 'Pausiert – A zum Weiterscannen, oder ✔ Fertig';
+    if (this.fusion.calibrating) return 'Zuerst: Kopf langsam hoch/runter UND links/rechts bewegen, bis das Netz erscheint';
     if (this.fusion.stats.blocks === 0) return 'Scannt … Kopf langsam bewegen';
-    return box ? 'Schritt 2/3: Langsam ums Objekt gehen, auch von oben – dann ✔ Fertig'
-      : 'Schritt 1/2: Langsam Wände, Boden, Decke abschauen – dann ✔ Fertig';
+    if (box) return 'Schritt 2/3: Langsam ums Objekt gehen, auch von oben, bis das Netz türkis ist – dann ✔ Fertig';
+    const [up, wall, slope, ceiling] = this.live.totals.kinds;
+    if (up < 3 || wall < 5) return '1/3: Langsam im Kreis drehen: Wände und Boden, bis das Netz darauf liegt';
+    if (slope + ceiling < 0.5 * up) return '2/3: Jetzt nach oben: Dachschrägen und Decke, auch die Kanten dazwischen';
+    return '3/3: Möbel aus der Nähe und von mehreren Seiten. Rote Kanten abarbeiten, dann ✔ Fertig';
   }
 
   _statusLines() {
     const st = this.fusion.stats;
     const lines = [];
+    const t = this.live.totals;
+    if (t.area > 0) {
+      const m2 = (v) => (v < 10 ? v.toFixed(this.mode.id === 'small' ? 3 : 1) : Math.round(v)).toString().replace('.', ',');
+      lines.push(`Erfasst: ${m2(t.area)} m² · ${Math.round(100 * t.goodArea / t.area)} % sicher · Lückenränder ${m2(t.rim)} m`);
+      if (this.mode.id === 'room') lines.push(`Schrägen ${m2(t.kinds[2])} · Decke ${m2(t.kinds[3])} · Wände ${m2(t.kinds[1])} · Boden/Ablagen ${m2(t.kinds[0])} m²`);
+    }
     const fps = this.perf ? ` · ${Math.round(this.perf.fps)}/${this.perf.target} FPS` : '';
-    lines.push(`${this.frameCount} Tiefenbilder · ${st.blocks} Blöcke${fps}`);
+    if (this.page === 'more') lines.push(`${this.frameCount} Tiefenbilder · ${st.blocks} Blöcke${fps}`);
     const al = this.fusion.align;
     if (al && this.phase === 'scanning' && al.inRow > 15) lines.push('!Tiefenbild passt nicht zum Modell – auf schon erfasste Stelle schauen (oder Scan löschen)');
-    else if (al && (al.aligned || al.rejected)) lines.push(`Ausrichtung: ${al.aligned} korrigiert (zuletzt ${(al.shift * 1000).toFixed(1)} mm), ${al.rejected} verworfen`);
+    else if (this.page === 'more' && al && (al.aligned || al.rejected)) lines.push(`Ausrichtung: ${al.aligned} korrigiert (zuletzt ${(al.shift * 1000).toFixed(1)} mm), ${al.rejected} verworfen`);
     if (this.tooFast && this.phase === 'scanning') lines.push('!Zu schnell – Kopf langsamer drehen');
     if (this.perf?.level) lines.push(`!Gedrosselt (Stufe ${this.perf.level}) – langsamer bewegen`);
     if (!this.depthOk || performance.now() - this.lastDepthAt > 2000) lines.push('!Keine Tiefendaten (Depth API) – nur Messen/Quest-Raum möglich');
-    else if (this.fusion.calibrating && this.phase === 'scanning') lines.push('!Richte Tiefenbild aus: Kopf hoch/runter + links/rechts');
     return lines;
   }
 
@@ -519,7 +508,7 @@ export class ScanApp {
       if (this.diagLines) lines.push(...this.diagLines());
       lines.push('Version: ' + versionText());
       if (this.mode.id === 'room') lines.push(`Quest-Raum: ${this.sceneMeshes.size} Meshes, ${this.planes.size} Flächen`);
-      b.push({ id: 'preview', label: this.preview ? 'Vorschau: an' : 'Vorschau: aus', active: this.preview });
+      b.push({ id: 'preview', label: this.preview ? 'Netz: an' : 'Netz: aus', active: this.preview });
       if (this.colorCam) b.push({ id: 'colorcal', label: this.colorCal ? 'Ausrichten fertig' : 'Farbe ausrichten', active: this.colorCal });
       if (this.caps.roomCapture && this.mode.id === 'room') b.push({ id: 'room', label: 'Quest-Raumerfassung (optional)', wide: true });
       b.push({ id: 'reset', label: 'Scan löschen', danger: true });
@@ -528,6 +517,9 @@ export class ScanApp {
     } else {
       lines.push(this._step());
       lines.push(...this._statusLines());
+      if (this.preview && (scanning || this.phase === 'paused')) {
+        lines.push(OVERLAY_COLORS.good + ' sicher erfasst', OVERLAY_COLORS.weak + ' zu kurz gesehen: länger/näher hinschauen', OVERLAY_COLORS.gap + ' Lücke beginnt hier · ohne Netz = fehlt noch');
+      }
       if (this.colorCam) {
         const cm = this.colorCam.model;
         if (this.colorCal) lines.push(`Farbe ausrichten: rechter Stick = drehen/kippen, linker = FOV (${cm.hfov.toFixed(1)}°)`);

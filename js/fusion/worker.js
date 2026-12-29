@@ -1,9 +1,11 @@
 // Web worker: depth fusion off the main thread (keeps the XR frame rate up).
 import { TsdfVolume } from './tsdf.js';
+import { LiveMesher } from './live-mesh.js';
 import { alignFrame, mul4, IDENTITY } from './align.js';
 import { removeSmallComponents } from '../mesh/ops.js';
 
 let vol = null;
+let live = null; // incremental overlay mesh
 let orientation = 'auto'; // 'auto' | 'none' | 'flipY' | 'flipX' | 'flipXY'
 let decided = null;
 let pending = []; // frames buffered while the orientation is still unknown
@@ -107,12 +109,23 @@ function extract(minWeight, clean) {
   return mesh;
 }
 
+// Sends the changed parts of the overlay mesh to the main thread.
+function sendLive(budgetMs, force = false) {
+  if (!live) return;
+  const patches = live.update(budgetMs, performance.now(), force);
+  if (!patches.length) return;
+  const transfer = [];
+  for (const p of patches) { transfer.push(p.positions.buffer, p.info.buffer); if (p.colors) transfer.push(p.colors.buffer); }
+  postMessage({ type: 'live', patches }, transfer);
+}
+
 self.onmessage = (ev) => {
   const m = ev.data;
   try {
     switch (m.type) {
       case 'init':
         vol = new TsdfVolume(m.config);
+        live = m.config.live ? new LiveMesher(vol, m.config.live) : null;
         orientation = m.orientation || 'auto';
         decided = orientation === 'auto' ? null : orientation;
         pending = [];
@@ -126,11 +139,18 @@ self.onmessage = (ev) => {
         break;
       case 'clear':
         vol.clear();
+        live?.reset();
+        postMessage({ type: 'live-clear' });
         corr = IDENTITY();
         align.inRow = 0;
         break;
       case 'clearColor':
         vol.clearColor();
+        live?.markAll();
+        sendLive(Infinity, true);
+        break;
+      case 'flush': // scanning paused: bring the whole overlay up to date
+        sendLive(Infinity, true);
         break;
       case 'frame': {
         const f = { width: m.width, height: m.height, depth: m.depth, proj: m.proj, camToWorld: m.camToWorld, color: m.color || null };
@@ -143,6 +163,7 @@ self.onmessage = (ev) => {
             postMessage({ type: 'orientation', orientation: decided });
             for (const p of pending) integrate(p);
             pending = [];
+            sendLive(60);
           }
           postMessage({ type: 'integrated', ms: 0, stats: vol.stats(), calibrating: !decided });
           break;
@@ -150,6 +171,7 @@ self.onmessage = (ev) => {
         const ms = integrate(f);
         postMessage({ type: 'integrated', ms: Math.abs(ms), fused: ms >= 0, stats: vol.stats(), calibrating: false,
           align: { aligned: align.aligned, rejected: align.rejected, inRow: align.inRow, shift: align.shift, angle: align.angle } });
+        sendLive(12);
         break;
       }
       case 'extract': {

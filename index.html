@@ -70,8 +70,8 @@
         <fieldset>
           <legend>Inhalt</legend>
           <label><input type="checkbox" id="o-scan" checked> Scan-Netz</label>
-          <label><input type="checkbox" id="o-sceneMesh" checked> Raum-Mesh der Quest</label>
-          <label><input type="checkbox" id="o-planes"> Raumflächen (Wände/Boden)</label>
+          <label><input type="checkbox" id="o-sceneMesh"> Raum-Mesh der Quest (ohne Dachschrägen)</label>
+          <label><input type="checkbox" id="o-planes"> Erkannte Flächen (Wände, Dachschrägen …)</label>
           <label><input type="checkbox" id="o-measurements" checked> Messungen als Geometrie</label>
           <label><input type="checkbox" id="o-colors" checked> Farben (PLY, OBJ, STEP)</label>
         </fieldset>
@@ -84,14 +84,16 @@
           <label>STEP max. Dreiecke <input type="number" id="o-stepMaxTris" value="15000" min="500" step="1000"></label>
         </fieldset>
         <div class="buttons">
-          <button data-fmt="stl" class="primary">STL</button>
-          <button data-fmt="step" class="primary">STEP</button>
+          <button data-fmt="zip" class="primary">Alles für den PC (ZIP)</button>
+          <button data-fmt="stl">STL</button>
+          <button data-fmt="step">STEP</button>
           <button data-fmt="obj">OBJ</button>
           <button data-fmt="ply">PLY (Farbe)</button>
           <button data-fmt="csv">Messungen (CSV)</button>
         </div>
         <p id="exportinfo" class="hint"></p>
       </div>
+      <div id="surfaces"></div>
       <div id="measurements"></div>
     </section>
 
@@ -102,12 +104,13 @@
         <li><b>Linker Controller</b> trägt das Menü, mit dem <b>rechten Controller</b> zeigst du darauf und drückst den Trigger.</li>
         <li><b>Objekt-Modi:</b> Setz den roten Punkt, der vor dem Controller schwebt, auf die Tischplatte neben dem Objekt und drück den Trigger. Damit setzt du die Scan-Box ab (rechter Stick: Größe/Drehen, Grip: verschieben, linker Stick: Höhe).</li>
         <li><b>A</b> startet oder pausiert den Scan. Geh langsam um das Objekt herum und schau es aus vielen Winkeln an, auch von oben. Am Anfang kurz den Kopf hoch/runter und links/rechts bewegen, damit sich das Tiefenbild kalibriert.</li>
-        <li><b>Menü:</b> Oben steht immer der nächste Schritt. Zeigst du mit dem Strahl auf einen Knopf, erscheint unten eine kurze Erklärung (ⓘ). Selten Gebrauchtes findest du unter <b>„Mehr …“</b>: Vorschau, Farbe, Quest-Raumerfassung, Scan löschen.</li>
+        <li><b>Live-Netz:</b> Was erfasst ist, bekommt ein Netz: <b>türkis</b> = sicher, <b>gelb</b> = zu kurz gesehen (länger oder näher hinschauen), <b>rote Kante</b> = hier beginnt eine Lücke. Wo kein Netz liegt, fehlt noch alles.</li>
+        <li><b>Menü:</b> Oben steht immer der nächste Schritt. Zeigst du mit dem Strahl auf einen Knopf, erscheint unten eine kurze Erklärung (ⓘ). Selten Gebrauchtes findest du unter <b>„Mehr …“</b>: Netz ein/aus, Farbe, Quest-Raumerfassung, Scan löschen.</li>
         <li><b>Messen …</b> (genauer als der Scan): Werkzeug antippen und mit der Spitze Punkte setzen.
           <i>Abstand</i> braucht 2 Punkte, <i>Kreis/Ø</i> 3–6 Punkte rund um eine Stange, <i>Ebene</i> 3+ Punkte; danach „Fertig“. <b>B</b> macht den letzten Punkt rückgängig.</li>
         <li><b>Messspitze:</b> Der rote Punkt schwebt 7 cm vor dem Controller, am Ende des Strahls. Mit ihm tippst du die Punkte an. Unter „Messen …“ schiebst du ihn mit <i>Spitze näher/weiter</i> in 1-cm-Schritten. Optional: <i>Echte Spitze kalibrieren</i>. Dafür die Controller-Unterkante in eine Mulde drücken, Trigger <b>gedrückt halten</b> und den Controller in alle Richtungen kippen, bis der Balken voll ist. Mit <i>Spitze näher/weiter</i> kommst du zurück zum schwebenden Punkt.</li>
         <li><b>Farbe</b> (optional): Oben „Farbe aufnehmen“ anhaken. In VR erst kurz scannen, dann <b>Farbe ausrichten</b>: Das Kamerabild wird auf die Vorschau projiziert, mit dem rechten Stick drehen/kippen und dem linken Stick das Sichtfeld anpassen, bis es mit der echten Welt übereinstimmt. Danach „Ausrichten fertig“. Die Einstellung bleibt gespeichert.</li>
-        <li><b>Fertig &amp; Speichern</b>, dann hier exportieren. Die Datei landet im Download-Ordner der Quest.</li>
+        <li><b>Fertig &amp; Speichern</b>, dann hier <b>„Alles für den PC (ZIP)“</b>. Die Datei landet im Download-Ordner der Quest. Am PC: USB-Kabel anstecken, in der Quest den Datenzugriff erlauben, <i>Scans-holen.cmd</i> doppelklicken.</li>
       </ol>
       <p class="hint"><b>Fusion 360:</b> STL/OBJ über <i>Einfügen → Netz einfügen</i> (Einheit mm). STEP öffnet sich als Flächenkörper mit Farben; dafür max. 10–20 Tsd. Dreiecke wählen.</p>
       <p class="hint">Koordinaten im Export: Millimeter, Z nach oben. Objekt-Modi: Nullpunkt = Mitte der Box-Unterseite. Raum: Nullpunkt = Boden unter der Startposition.</p>

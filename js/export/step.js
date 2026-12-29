@@ -69,6 +69,19 @@ export function toSTEP(parts, o = {}) {
 
   const shells = [];
   for (const part of parts) {
+    if (part.polygon) {
+      // detected flat surface: one clean planar face instead of triangles
+      const q = part.polygon, n = part.normal;
+      const pts = q.map((v) => e(`CARTESIAN_POINT('',(${v.map(num).join(',')}))`));
+      const ux = q[1].map((v, k) => v - q[0][k]), ul = Math.hypot(...ux);
+      const loop = e(`POLY_LOOP('',(${pts.map((v) => '#' + v).join(',')}))`);
+      const bound = e(`FACE_OUTER_BOUND('',#${loop},.T.)`);
+      const ax = e(`AXIS2_PLACEMENT_3D('',#${pts[0]},#${e(`DIRECTION('',(${n.map((v) => v.toFixed(8)).join(',')}))`)},#${e(`DIRECTION('',(${ux.map((v) => (v / ul).toFixed(8)).join(',')}))`)})`);
+      const face = e(`FACE_SURFACE('${esc(part.name)}',(#${bound}),#${e(`PLANE('',#${ax})`)},.T.)`);
+      if (part.color) styled.push(e(`STYLED_ITEM('',(#${styleFor(...part.color)}),#${face})`));
+      shells.push(e(`OPEN_SHELL('${esc(part.name)}',(#${face}))`));
+      continue;
+    }
     const vc = part.mesh.colors;
     const p = part.mesh.positions, idx = part.mesh.indices;
     const nv = p.length / 3;

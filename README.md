@@ -10,9 +10,10 @@ Die App läuft direkt im **Quest-Browser** und wird nicht installiert: kein Side
 |---|---|---|---|
 | **Kleine Objekte** | bis ~30 cm | 4 mm | Teile auf dem Tisch |
 | **Mittelgroße Objekte** | ~30 cm – 2 m | 10 mm | Möbel, Geräte, Fahrrad |
-| **Raum** | ganzes Zimmer | 30 mm | Zimmer als Modell, zusätzlich mit dem Raum-Mesh der Quest (Space Setup) |
+| **Raum** | ganzes Zimmer | 30 mm | Zimmer als Modell, auch mit Dachschrägen |
 
-- **Live-Vorschau:** Die bereits erfasste Oberfläche wird farbig über die echte Welt gelegt, so siehst du sofort, wo noch Lücken sind.
+- **Live-Netz:** Ein Polygonnetz legt sich beim Scannen auf Möbel, Wände und Schrägen. Türkis = sicher erfasst, gelb = zu kurz gesehen, rote Kante = hier beginnt eine Lücke, kein Netz = fehlt noch. Es zeigt dieselbe Schwelle wie der Export.
+- **Dachschrägen und Flächen:** Wände, Dachschrägen (mit Winkel), Decke, Boden und Ablagen werden nach dem Raum-Scan automatisch erkannt und als saubere Ebenen exportiert.
 - **Farbe (optional):** Mit einer Kamera der Quest werden die echten Farben mit aufgenommen und pro Punkt gemittelt. Siehe [Farbe](#farbe).
 - **Messwerkzeuge mit der schwebenden Messspitze** (roter Punkt 7 cm vor dem Controller, in 1-cm-Schritten verstellbar): Punkt, Abstand, **Kreis/Ø** (z. B. Kleiderstange: 3+ Punkte rundherum → Durchmesser + Achse) und **Ebene** (z. B. Wand, Tischplatte). Das Controller-Tracking ist deutlich genauer als die Tiefenkamera, darum ist das der Weg für exakte Maße.
 - **Optional: Spitzen-Kalibrierung** (Pivot-Kalibrierung, wie bei Messarmen) für eine echte Spitze am Controller.
@@ -66,9 +67,10 @@ Der Server zeigt eine Adresse wie `https://192.168.x.x:8443`. Öffne sie im Ques
 4. Wenn die Vorschau geschlossen aussieht: **Fertig & Speichern**. Danach öffnet sich auf der Startseite der Export.
 
 **Ablauf Raum-Scan**
-1. Vorher in den Quest-Einstellungen einen **Raum einrichten** (Space Setup). Dann liefert die Quest zusätzlich ihr eigenes Raum-Mesh mit. Alternativ in der App auf „Raum-Setup“ tippen.
-2. In der Raummitte starten, **A**, dann langsam alle Wände, Ecken, Boden und Decke abschauen, für Details auch näher rangehen.
-3. Wichtige Maße zusätzlich mit dem **Messwerkzeug** antasten, z. B. Kleiderstange mit *Kreis/Ø* (3–6 Punkte rundherum, dann „Messung fertig“) und die Wandhalter mit *Punkt*.
+1. In der Raummitte starten, **A**, dann den Kopf langsam hoch/runter und links/rechts bewegen, bis das Netz erscheint.
+2. Dem Menü folgen: erst Wände und Boden, dann Dachschrägen und Decke, zuletzt Möbel aus der Nähe und von mehreren Seiten. Rote Kanten abarbeiten.
+3. Ein Raum-Setup der Quest ist nicht nötig. Es kennt nur waagerechte und senkrechte Rechtecke, also **keine Dachschrägen**, und ist im Export deshalb standardmäßig aus.
+4. Wichtige Maße zusätzlich mit dem **Messwerkzeug** antasten, z. B. Kleiderstange mit *Kreis/Ø* (3–6 Punkte rundherum, dann „Messung fertig“) und die Wandhalter mit *Punkt*.
 
 ## Farbe
 
@@ -85,8 +87,11 @@ Der Server zeigt eine Adresse wie `https://192.168.x.x:8443`. Öffne sie im Ques
 **Koordinatensystem im Export:** Millimeter, Z oben. Bei Objekten liegt der Nullpunkt in der Mitte der Box-Unterseite (also auf der Tischplatte). Beim Raum liegt er auf dem Boden unter der Startposition, und die Achsen sind auf Wunsch parallel zu den Wänden.
 
 **Dateien auf den PC bringen:** Exporte landen im Download-Ordner der Quest. Wege von dort auf den PC:
-- USB-Kabel: Quest erscheint als Laufwerk → `Download`
+- **„Alles für den PC (ZIP)“** exportieren, USB-Kabel anstecken, in der Quest „Zugriff auf Daten erlauben“ antippen und am PC [`pc/Scans-holen.cmd`](pc/Scans-holen.cmd) doppelklicken. Neue Scans landen entpackt im Ordner `Scans` neben dem App-Ordner. Kein Entwicklermodus nötig, auf der Quest wird nichts gelöscht.
+- von Hand: Quest erscheint im Explorer als Gerät → `Download`
 - im Quest-Browser bei Google Drive/OneDrive hochladen
+
+> **Teststand:** Live-Netz, Raum-Führung, Flächenerkennung und `Scans-holen` sind mit Simulation und automatischen Tests geprüft, aber noch **nicht auf der echten Quest**.
 
 ## Was ist realistisch? (ehrliche Einordnung)
 
@@ -115,12 +120,14 @@ Raum oder Umgebung grob scannen und dabei die *funktionalen Maße antasten* (Sta
 
 - **„Keine Tiefendaten“:** Quest-Software und Browser aktualisieren und beim Start die Berechtigung für Raumdaten erlauben (Einstellungen → Datenschutz → Raumdaten). Unter „Einstellungen“ auf der Startseite steht nach jeder Sitzung eine **Diagnosezeile** mit den Tiefen-Infos. Bitte schick sie mir, falls etwas nicht klappt.
 - **Scan sieht verdoppelt/verzerrt aus:** Unter Einstellungen die *Tiefenbild-Ausrichtung* manuell setzen (normal / gespiegelt).
-- **Ruckelt:** Auflösung „Grob“ wählen oder die Vorschau ausschalten.
+- **Ruckelt:** Auflösung „Grob“ wählen oder unter „Mehr …“ das Netz ausschalten.
 
 ## Technik
 
 - `js/xr/` – WebXR-Session (`immersive-ar` mit Passthrough), Depth-API-Auslesen (GPU-Pfad: Tiefentextur → Shader → asynchrones PBO-Readback; CPU-Pfad als Fallback), Controller, VR-Menü
 - `js/fusion/` – sparse **TSDF**-Volumen (Voxel-Hashing) und Marching Cubes in einem Web Worker, automatische Erkennung der Tiefenbild-Orientierung
+- `js/fusion/live-mesh.js`, `js/xr/live-preview.js` – Live-Netz: nur geänderte Raumstücke werden im Worker neu vernetzt, Lückenkanten sind Netzkanten neben nicht beobachteten Voxeln
+- `js/mesh/planes.js` – Flächenerkennung (RANSAC)
 - `js/mesh/`, `js/measure.js` – Mesh-Operationen (Taubin, Komponentenfilter, Vertex-Clustering), Kreis-/Ebenen-Fit, Pivot-Kalibrierung
 - `js/export/` – STL-, STEP- (mit Flächenfarben), OBJ-, PLY- und CSV-Writer
 - `js/xr/color-camera.js` – Kamera per getUserMedia, Kameramodell (FOV, Versatz, Drehung), Zuordnung der Kopfpose zum Aufnahmezeitpunkt

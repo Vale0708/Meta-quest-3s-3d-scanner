@@ -44,6 +44,8 @@ export class Panel {
     ctx.font = '25px system-ui, sans-serif';
     const lines = [];
     for (const raw of rawLines) {
+      // "#rrggbb text" = legend entry with a color swatch
+      if (raw.startsWith('#')) { lines.push(raw); continue; }
       const warn = raw.startsWith('!');
       const words = (warn ? raw.slice(1) : raw).split(' ');
       let cur = '';
@@ -84,6 +86,14 @@ export class Panel {
     ctx.font = '25px system-ui, sans-serif';
     let y = pad + 52;
     for (const l of lines) {
+      if (l.startsWith('#')) {
+        ctx.fillStyle = l.slice(0, 7);
+        ctx.fillRect(pad, y + 2, 34, 20);
+        ctx.fillStyle = '#d8dee9';
+        ctx.fillText(l.slice(8), pad + 46, y, W - 2 * pad - 46);
+        y += lineH;
+        continue;
+      }
       ctx.fillStyle = l.startsWith('!') ? '#ffb86b' : '#d8dee9';
       ctx.fillText(l.replace(/^!/, ''), pad, y, W - 2 * pad);
       y += lineH;

@@ -41,15 +41,16 @@ export class Viewer {
   show(parts, fit = true, dollhouse = false) {
     for (const c of [...this.group.children]) { this.group.remove(c); c.geometry.dispose(); c.material.dispose(); }
     for (const p of parts) {
+      const flat = !!p.polygon;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(p.mesh.positions, 3));
       g.setIndex(new THREE.BufferAttribute(p.mesh.indices, 1));
       g.computeVertexNormals();
-      const transparent = p.name === 'Quest-Raum-Mesh' || p.name === 'Raumflaechen';
+      const transparent = p.name === 'Quest-Raum-Mesh' || p.name === 'Raumflaechen' || flat;
       const vc = !!p.mesh.colors;
       if (vc) g.setAttribute('color', new THREE.BufferAttribute(p.mesh.colors, 3, true));
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-        color: vc ? 0xffffff : COLORS[p.name] ?? 0xcccccc, vertexColors: vc,
+        color: vc ? 0xffffff : flat ? new THREE.Color(...p.color.map((v) => v / 255)) : COLORS[p.name] ?? 0xcccccc, vertexColors: vc,
         roughness: 0.8, side: dollhouse && p.name !== 'Messungen' ? THREE.FrontSide : THREE.DoubleSide,
         transparent, opacity: transparent ? 0.45 : 1, depthWrite: !transparent,
       }));
