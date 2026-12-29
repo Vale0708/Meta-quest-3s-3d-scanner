@@ -33,12 +33,15 @@ const SCENES = {
     target: [0, 1.2, 0],
     radius: 0,
     objects: [
-      { type: 'plane', y: 0, colorFn: checker([140, 100, 60], [120, 85, 50], 0.3) }, { type: 'plane', y: 2.5, color: [245, 245, 245] },
+      // attic: 1.1 m knee walls, 45° roof slopes, flat ceiling at 2.4 m
+      { type: 'plane', y: 0, colorFn: checker([140, 100, 60], [120, 85, 50], 0.3) }, { type: 'plane', y: 2.4, color: [245, 245, 245] },
+      { type: 'plane', n: [Math.SQRT1_2, Math.SQRT1_2, 0], d: 2.9 * Math.SQRT1_2, color: [240, 235, 225] },
+      { type: 'plane', n: [-Math.SQRT1_2, Math.SQRT1_2, 0], d: 2.9 * Math.SQRT1_2, color: [225, 235, 240] },
       { type: 'plane', n: [1, 0, 0], d: 1.8, color: [200, 220, 235] }, { type: 'plane', n: [1, 0, 0], d: -1.8, color: [235, 225, 200] },
       { type: 'plane', n: [0, 0, 1], d: 2.2, color: [220, 235, 210] }, { type: 'plane', n: [0, 0, 1], d: -2.2, color: [235, 210, 210] },
       { type: 'box', min: [-1.8, 0, -2.2], max: [-0.8, 0.75, -1.5], color: [90, 60, 40] },
-      { type: 'box', min: [1.2, 0, 0.5], max: [1.8, 2.0, 1.5], color: [250, 250, 250] },
-      { type: 'sphere', c: [0.5, 1.8, -2.0], r: 0.02 }, // clothes rail as stand-in
+      { type: 'box', min: [1.2, 0, 0.5], max: [1.8, 1.0, 1.5], color: [250, 250, 250] },
+      { type: 'sphere', c: [0.5, 1.6, -2.0], r: 0.02 }, // clothes rail as stand-in
     ],
     tip: [0, 0, 0],
   },
@@ -127,6 +130,7 @@ export function startSim(o) {
   const app = new ScanApp({
     scene,
     colorCam,
+    blendOverlay: true,
     mode: o.mode,
     orientation: 'auto',
     onSave: async (rec) => { rec.stats.depth = { ...depthReader.info }; rec.name += ' (Simulation)'; await o.onSave(rec); },
@@ -193,7 +197,7 @@ export function startSim(o) {
     const key = JSON.stringify(content);
     if (key !== uiKey) {
       uiKey = key;
-      ui.innerHTML = `<div class="sim-lines">${content.lines.map((l) => `<div class="${l.startsWith('!') ? 'warn' : ''}">${l.replace(/^!/, '')}</div>`).join('')}</div>` +
+      ui.innerHTML = `<div class="sim-lines">${content.lines.map((l) => (l.startsWith('#') ? `<div><span style="display:inline-block;width:1.2em;height:.8em;margin-right:.5em;background:${l.slice(0, 7)}"></span>${l.slice(8)}</div>` : `<div class="${l.startsWith('!') ? 'warn' : ''}">${l.replace(/^!/, '')}</div>`)).join('')}</div>` +
         content.buttons.map((b) => `<button data-id="${b.id}" ${b.disabled ? 'disabled' : ''} class="${b.active ? 'active' : ''} ${b.danger ? 'danger' : ''}">${b.label}</button>`).join('');
     }
 

@@ -6,13 +6,15 @@ import { toBinarySTL } from './stl.js';
 import { toSTEP } from './step.js';
 import { toOBJ } from './obj.js';
 import { toPLY } from './ply.js';
+import { toZIP } from './zip.js';
+import { detectPlanes, planeMesh } from '../mesh/planes.js';
 
 // Colors of the parts without their own vertex colors (RGB 0…255)
 export const PART_COLORS = { 'Quest-Raum-Mesh': [150, 165, 200], 'Raumflaechen': [230, 180, 120], 'Messungen': [255, 70, 130] };
 
 export const DEFAULT_OPTIONS = {
   scan: true,
-  sceneMesh: true,
+  sceneMesh: false, // Space Setup only knows flat boxes and no roof slopes
   planes: false,
   measurements: true,
   smooth: 3,
@@ -56,11 +58,27 @@ function clipBelow(m, z) {
   return ops.compact(r);
 }
 
-function planeMesh(poly) {
-  const pos = new Float32Array(poly.flat());
-  const idx = [];
-  for (let i = 1; i < poly.length - 1; i++) idx.push(0, i, i + 1);
-  return { positions: pos, indices: new Uint32Array(idx) };
+// Detected walls, slopes, … of a room scan (cached: the search takes a moment).
+const surfaceCache = new WeakMap();
+export function surfacesOf(rec) {
+  if (rec.mode !== 'room' || !rec.mesh.indices.length) return [];
+  let s = surfaceCache.get(rec.mesh);
+  if (!s) {
+    s = detectPlanes(ops.taubinSmooth(ops.removeSmallComponents(rec.mesh, { minTris: 40, minFraction: 0.01 }), 4));
+    surfaceCache.set(rec.mesh, s);
+  }
+  return s;
+}
+
+const SURFACE_COLORS = { Boden: [150, 110, 80], Decke: [235, 235, 235], Wand: [120, 170, 230], Dachschraege: [255, 170, 70], Ablage: [120, 210, 160] };
+
+function surfaceParts(rec, frame) {
+  const M = cadMatrix(frame);
+  return surfacesOf(rec).map((s) => ({
+    name: s.name, surface: s, mesh: ops.transformMesh(planeMesh(s.polygon), M),
+    polygon: s.polygon.map((p) => pointToCad(p, frame)), normal: dirToCad(s.normal, frame),
+    color: SURFACE_COLORS[s.kind] || [200, 200, 200],
+  }));
 }
 
 /** @returns {{parts: {name, mesh}[], frame: {origin, yaw}, info: object}} */
@@ -88,7 +106,8 @@ export function buildParts(rec, opt = DEFAULT_OPTIONS) {
     if (cad.indices.length) parts.push({ name: 'Scan', mesh: cad });
   }
   if (opt.sceneMesh && sceneMesh) parts.push({ name: 'Quest-Raum-Mesh', mesh: ops.transformMesh(sceneMesh, M) });
-  if (opt.planes && rec.planes?.length) {
+  if (opt.planes) parts.push(...surfaceParts(rec, frame));
+  if (opt.planes && !scan.indices.length && rec.planes?.length) {
     parts.push({ name: 'Raumflaechen', mesh: ops.transformMesh(ops.mergeMeshes(rec.planes.filter((p) => p.polygon.length >= 3).map((p) => planeMesh(p.polygon))), M) });
   }
   if (opt.measurements && rec.measurements?.length) {
@@ -104,8 +123,10 @@ function safeName(s) {
 }
 
 export function exportFile(rec, format, opt = DEFAULT_OPTIONS) {
+  // fixed prefix: pc/Scans-holen.ps1 recognizes the files by it, whatever the scan is called
+  const base = `Questscan_${safeName(rec.name)}`;
+  if (format === 'zip') return exportZip(rec, opt, base);
   const { parts, frame } = buildParts(rec, opt);
-  const base = safeName(rec.name);
   if (opt.colors) for (const p of parts) if (!p.mesh.colors && PART_COLORS[p.name]) p.color = PART_COLORS[p.name];
   if (format === 'csv') return { name: `${base}_Messungen.csv`, data: measurementsCSV(rec, frame), type: 'text/csv' };
   if (!parts.length) throw new Error('Nichts zu exportieren – Optionen prüfen.');
@@ -119,8 +140,10 @@ export function exportFile(rec, format, opt = DEFAULT_OPTIONS) {
     return { name: `${base}.ply`, data: toPLY(merged), type: 'application/octet-stream', tris: ops.triangleCount(merged) };
   }
   if (format === 'step') {
-    const total = parts.reduce((s, p) => s + ops.triangleCount(p.mesh), 0);
+    const big = parts.filter((p) => !p.polygon);
+    const total = big.reduce((s, p) => s + ops.triangleCount(p.mesh), 0);
     const reduced = parts.map((p) => {
+      if (p.polygon) return p;
       const share = Math.max(200, Math.round(opt.stepMaxTris * ops.triangleCount(p.mesh) / Math.max(1, total)));
       return { name: p.name, color: p.color, mesh: ops.decimateToTarget(p.mesh, share) };
     });
@@ -128,6 +151,48 @@ export function exportFile(rec, format, opt = DEFAULT_OPTIONS) {
     return { name: `${base}.step`, data: toSTEP(reduced, { name: base }), type: 'application/step', tris };
   }
   throw new Error('Unbekanntes Format ' + format);
+}
+
+// Everything the PC needs in one download, each part in its own file.
+function exportZip(rec, opt, base) {
+  const files = [];
+  const add = (suffix, o, formats) => {
+    for (const f of formats) {
+      const r = exportFile(rec, f, { ...opt, scan: false, sceneMesh: false, planes: false, measurements: false, ...o });
+      files.push({ name: `${base}_${suffix}.${f}`, data: r.data });
+    }
+  };
+  const surfaces = surfacesOf(rec);
+  // cleaning or cutting off the bottom can leave nothing of a small scan → still export the rest
+  const hasScan = buildParts(rec, { ...opt, scan: true, sceneMesh: false, planes: false, measurements: false }).parts.length > 0;
+  if (hasScan) add('Scan', { scan: true }, ['ply', 'obj', 'stl', 'step']);
+  if (surfaces.length) {
+    add('Flaechen', { planes: true }, ['obj', 'step']);
+    files.push({ name: `${base}_Flaechen.csv`, data: surfacesCSV(rec, buildParts(rec, { ...opt, scan: true }).frame) });
+  }
+  if (rec.sceneMeshes?.length) add('Quest-Raum', { sceneMesh: true }, ['stl']);
+  if (rec.measurements?.length) {
+    add('Messungen', { measurements: true }, ['obj', 'step']);
+    files.push({ name: `${base}_Messungen.csv`, data: exportFile(rec, 'csv', opt).data });
+  }
+  if (!files.length) throw new Error('Nichts zu exportieren.');
+  files.push({ name: 'LIESMICH.txt', data: [
+    `${rec.name}`, '', 'Alle Dateien: Millimeter, Z nach oben, gemeinsamer Nullpunkt.',
+    rec.box ? 'Nullpunkt: Mitte der Box-Unterseite.' : `Nullpunkt: Boden unter der Startposition.${opt.align ? ' X/Y parallel zu den Waenden.' : ''}`,
+    '_Scan: das gescannte Netz (PLY/OBJ fuer Blender, STL/STEP fuers CAD).',
+    '_Flaechen: automatisch erkannte Waende, Dachschraegen, Decke, Boden und Ablagen als saubere Ebenen (Umriss = konvexe Huelle).',
+    '_Quest-Raum: grobes Raum-Setup der Quest, OHNE Dachschraegen.', ''].join('\r\n') });
+  return { name: `${base}.zip`, data: toZIP(files), type: 'application/zip', count: files.length };
+}
+
+export function surfacesCSV(rec, frame) {
+  const f = (v, d = 1) => v.toFixed(d).replace('.', ',');
+  const rows = [['Name', 'Art', 'Neigung [Grad]', 'Flaeche [m2]', 'Abweichung [mm]', 'X [mm]', 'Y [mm]', 'Z [mm]', 'Nx', 'Ny', 'Nz', 'Eckpunkte X/Y/Z [mm]'].join(';')];
+  for (const s of surfacesOf(rec)) {
+    rows.push([s.name, s.kind, f(s.tilt), f(s.area, 2), f(s.rms * 1000), ...pointToCad(s.centroid, frame).map((v) => f(v)),
+      ...dirToCad(s.normal, frame).map((v) => f(v, 4)), s.polygon.map((p) => pointToCad(p, frame).map((v) => f(v)).join('/')).join(' | ')].join(';'));
+  }
+  return '\ufeff' + rows.join('\r\n') + '\r\n';
 }
 
 // Part color as vertex colors, so that formats with vertex colors show it too.
